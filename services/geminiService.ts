@@ -1,18 +1,40 @@
 import { GoogleGenAI, Type } from "@google/genai";
 import { ThemeType } from "../types";
 
-const apiKey = process.env.API_KEY || '';
+// Helper to create a client instance with a specific key
+const createClient = (apiKey: string) => {
+  return new GoogleGenAI({ apiKey });
+};
 
-// Safely initialize the client only if the key exists, though the prompt says assume it's valid.
-// We will handle the actual call inside the function.
-const ai = new GoogleGenAI({ apiKey });
+export const testConnection = async (apiKey: string): Promise<boolean> => {
+  try {
+    const ai = createClient(apiKey);
+    // Simple fast query to check if key is valid
+    await ai.models.generateContent({
+      model: 'gemini-3-flash-preview',
+      contents: 'Hello',
+    });
+    return true;
+  } catch (error) {
+    console.error("Connection test failed:", error);
+    return false;
+  }
+};
 
-export const generateGroupNames = async (count: number, theme: ThemeType): Promise<string[]> => {
+export const generateGroupNames = async (count: number, theme: ThemeType, apiKey: string | null): Promise<string[]> => {
   if (theme === ThemeType.DEFAULT) {
     return Array.from({ length: count }, (_, i) => `${i + 1}모둠`);
   }
 
+  if (!apiKey) {
+    // If no key is provided but a theme is selected, fallback gracefully or throw.
+    // Here we fallback with a suffix so the app doesn't break.
+    console.warn("No API Key provided for AI generation");
+    return Array.from({ length: count }, (_, i) => `${i + 1}모둠 (${theme})`);
+  }
+
   try {
+    const ai = createClient(apiKey);
     const prompt = `
       Create ${count} unique, creative, and fun group names in Korean based on the theme: "${theme}".
       The names should be suitable for a classroom setting.
@@ -46,12 +68,11 @@ export const generateGroupNames = async (count: number, theme: ThemeType): Promi
     const parsed = JSON.parse(jsonText);
     const names = parsed.names;
 
-    // Fallback if AI returns fewer names for some reason
+    // Fallback if AI returns fewer names
     if (Array.isArray(names) && names.length >= count) {
       return names.slice(0, count);
     }
     
-    // If parsing fails or length mismatch, fall back to default logic partly
     return Array.from({ length: count }, (_, i) => `${i + 1}모둠 (${theme})`);
 
   } catch (error) {
